@@ -148,16 +148,27 @@ def _load_plantvillage():
             'Fix: pip install "datasets==3.6.0" "huggingface_hub<1.0"   '
             "(in Colab, then Runtime > Restart session)"
         )
-    ds = load_dataset(HF_DATASET, trust_remote_code=True)
+    from huggingface_hub import hf_hub_download
+
+    # The repo's loading script is called plant_village.py. load_dataset("mohanty/PlantVillage") looks
+    # for PlantVillage.py instead, misses it, and reads splits/*.txt as plain text (no images or labels).
+    # So we download the script and run it directly.
+    script = hf_hub_download(HF_DATASET, "plant_village.py", repo_type="dataset")
+    ds = load_dataset(script, trust_remote_code=True)
     _check_color(ds)
     return ds
 
 
 def _check_color(ds) -> None:
-    """Stop if any image isn't from the color version (paths look like raw/color/<class>/<file>)."""
+    """Stop if the dataset didn't load through its script, or if any image isn't from the color
+    version (paths look like raw/color/<class>/<file>)."""
     for split_name, split in ds.items():
-        if "image_path" not in split.column_names:
-            return
+        missing = {"image", "image_path", "label", "leaf_id"} - set(split.column_names)
+        if missing:
+            raise ValueError(
+                f"PlantVillage loaded without its loading script: {split_name} has columns "
+                f"{split.column_names}, missing {sorted(missing)}."
+            )
         not_color = [p for p in split["image_path"] if "/color/" not in p]
         if not_color:
             raise ValueError(
