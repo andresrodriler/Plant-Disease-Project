@@ -50,7 +50,8 @@ CONFIG_DIR = Path(__file__).resolve().parent / "configs"
 CROPS = ("apple", "corn", "grape", "tomato")
 
 HF_DATASET = "mohanty/PlantVillage"
-HF_CONFIG = "color"  # the dataset also has grayscale and segmented versions; we only use color
+# The loading script has one config, "default", which is the color version of the images.
+# _check_color() confirms that, since the dataset also ships grayscale and segmented copies.
 
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
@@ -147,7 +148,22 @@ def _load_plantvillage():
             'Fix: pip install "datasets==3.6.0" "huggingface_hub<1.0"   '
             "(in Colab, then Runtime > Restart session)"
         )
-    return load_dataset(HF_DATASET, HF_CONFIG, trust_remote_code=True)
+    ds = load_dataset(HF_DATASET, trust_remote_code=True)
+    _check_color(ds)
+    return ds
+
+
+def _check_color(ds) -> None:
+    """Stop if any image isn't from the color version (paths look like raw/color/<class>/<file>)."""
+    for split_name, split in ds.items():
+        if "image_path" not in split.column_names:
+            return
+        not_color = [p for p in split["image_path"] if "/color/" not in p]
+        if not_color:
+            raise ValueError(
+                f"Expected only color images, but {len(not_color)} {split_name} paths aren't, "
+                f"e.g. {not_color[0]}"
+            )
 
 
 def _crop_rows(split, crop: str):
