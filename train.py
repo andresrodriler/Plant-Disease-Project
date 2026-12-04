@@ -1,55 +1,107 @@
-"""Train ResNet18 for one epoch on apple leaves and report validation metrics."""
+"""Train and evaluate one crop classifier."""
+import argparse
+from copy import deepcopy
+import json
+from pathlib import Path
 
 import torch
 from torch import nn
 from torchvision.models import ResNet18_Weights, resnet18
 
-from data import get_dataloaders
+from data import get_dataloaders, load_config
+
+
+def run_epoch(model, loader, loss_fn, device, optimizer=None):
+    training = optimizer is not None
+    model.train(training)
+    loss_sum = correct = count = 0
+    with torch.set_grad_enabled(training):
+        for batch, (images, labels) in enumerate(loader, 1):
+            images, labels = images.to(device), labels.to(device)
+            if training:
+                optimizer.zero_grad()
+            scores = model(images)
+            losses = loss_fn(scores, labels)
+            if training:
+                losses.mean().backward()
+                optimizer.step()
+                if batch % 10 == 0:
+                    print(f"  Training batch {batch}/{len(loader)}", flush=True)
+            loss_sum += losses.detach().sum().item()
+            correct += (scores.argmax(dim=1) == labels).sum().item()
+            count += labels.numel()
+    return loss_sum / count, correct / count
 
 
 def main():
-    data = get_dataloaders("apple")
-    print("Classes:", data["class_names"], flush=True)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("crop", nargs="?", default="apple",
+                        choices=("apple", "corn", "grape", "tomato"))
+    parser.add_argument("--epochs", type=int)
+    parser.add_argument("--output-dir", type=Path, default=Path("models"))
+    parser.add_argument("--test-only", action="store_true")
+    args = parser.parse_args()
 
-    model = resnet18(weights=ResNet18_Weights.DEFAULT)
-    model.fc = nn.Linear(model.fc.in_features, len(data["class_names"]))
+    config = load_config(args.crop)
+    settings = config["train"]
+    epochs = settings["epochs"] if args.epochs is None else args.epochs
+    if epochs < 1 or settings["patience"] < 1:
+        parser.error("epochs and patience must be positive")
+
+    torch.manual_seed(config["data"]["seed"])
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(f"Loading {args.crop} data on {device}...", flush=True)
+    data = get_dataloaders(args.crop)
+    class_names = data["class_names"]
+    model = resnet18(weights=None if args.test_only else ResNet18_Weights.DEFAULT)
+    model.fc = nn.Linear(model.fc.in_features, len(class_names))
     model.to(device)
 
-    loss_fn = nn.CrossEntropyLoss()
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+    weights_path = args.output_dir / f"{args.crop}.pth"
+    classes_path = args.output_dir / f"{args.crop}_classes.json"
+    eval_loss = nn.CrossEntropyLoss(reduction="none")
+    if args.test_only:
+        if json.loads(classes_path.read_text(encoding="utf-8")) != class_names:
+            raise ValueError("Saved class order differs from the loader's class order")
+        model.load_state_dict(torch.load(weights_path, map_location=device, weights_only=True))
+        loss, accuracy = run_epoch(model, data["test"], eval_loss, device)
+        print(f"Test loss: {loss:.4f} | Test accuracy: {accuracy:.2%}", flush=True)
+        return
 
-    model.train()
-    train_loss = 0.0
-    train_count = 0
-    print(f"Training on {device}...", flush=True)
-    for batch_number, (images, labels) in enumerate(data["train"], start=1):
-        images, labels = images.to(device), labels.to(device)
-        optimizer.zero_grad()
-        loss = loss_fn(model(images), labels)
-        loss.backward()
-        optimizer.step()
+    counts = torch.tensor(data["class_counts"], dtype=torch.float32, device=device)
+    if (counts <= 0).any():
+        raise ValueError("Every class needs at least one training example")
+    class_weights = counts.sum() / (len(class_names) * counts)
+    train_loss = nn.CrossEntropyLoss(weight=class_weights, reduction="none")
+    optimizer = torch.optim.Adam(model.parameters(), lr=settings["lr"],
+                                 weight_decay=settings["weight_decay"])
+    best_loss = float("inf")
+    best_weights = None
+    stale_epochs = 0
+    print(f"Training {args.crop} for up to {epochs} epochs at lr={settings['lr']}", flush=True)
+    for epoch in range(1, epochs + 1):
+        loss, _ = run_epoch(model, data["train"], train_loss, device, optimizer)
+        val_loss, val_accuracy = run_epoch(model, data["val"], eval_loss, device)
+        print(f"Epoch {epoch}/{epochs} | Train loss: {loss:.4f} | "
+              f"Validation loss: {val_loss:.4f} | Validation accuracy: {val_accuracy:.2%}",
+              flush=True)
+        if val_loss < best_loss:
+            best_loss = val_loss
+            best_weights = deepcopy(model.state_dict())
+            stale_epochs = 0
+        else:
+            stale_epochs += 1
+            if stale_epochs >= settings["patience"]:
+                print("Early stopping: validation loss stopped improving.", flush=True)
+                break
 
-        train_loss += loss.item() * labels.size(0)
-        train_count += labels.size(0)
-        if batch_number % 10 == 0:
-            print(f"Trained on {batch_number} batches", flush=True)
-
-    model.eval()
-    val_loss = 0.0
-    val_correct = 0
-    val_count = 0
-    with torch.no_grad():
-        for images, labels in data["val"]:
-            images, labels = images.to(device), labels.to(device)
-            scores = model(images)
-            val_loss += loss_fn(scores, labels).item() * labels.size(0)
-            val_correct += (scores.argmax(dim=1) == labels).sum().item()
-            val_count += labels.size(0)
-
-    print(f"Training loss: {train_loss / train_count:.4f}")
-    print(f"Validation loss: {val_loss / val_count:.4f}")
-    print(f"Validation accuracy: {val_correct / val_count:.1%}")
+    if best_weights is None:
+        raise RuntimeError("Training produced no valid checkpoint")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    torch.save(best_weights, weights_path)
+    classes_path.write_text(json.dumps(class_names, indent=2) + "\n", encoding="utf-8")
+    print(f"Saved {weights_path} and {classes_path} | Best validation loss: {best_loss:.4f}",
+          flush=True)
 
 
 if __name__ == "__main__":
