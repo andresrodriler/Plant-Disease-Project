@@ -1,8 +1,9 @@
 torch
 torchvision
-datasets
 scikit-learn
 numpy
 pillow
 pyyaml
 matplotlib
+datasets==3.6.0
+huggingface_hub<1.0
