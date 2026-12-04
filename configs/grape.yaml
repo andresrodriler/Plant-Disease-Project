@@ -1,1 +1,28 @@
-# Grape learning rate, batch size, augmentation settings, and other hyperparameter stuff
+# grape settings for the Plant Disease App.
+# Baseline: all four crop files start with the same values on purpose.
+# Only change a value for one crop when its validation results give a reason.
+
+crop: grape          # matched against the start of the dataset's crop name ("corn" matches "Corn_(maize)")
+
+data:                 # read by data.py (owner: Solorio)
+  img_size: 224       # ResNet18 input size
+  resize_to: 256      # val/test/app: resize to 256, then center-crop 224
+  val_frac: 0.15      # share of training leaves held out for validation (grouped by leaf_id)
+  seed: 42            # same seed = same val split every run
+  batch_size: 32
+  num_workers: 2      # Colab has 2 CPU cores
+  augment:            # training images only
+    crop_scale: [0.6, 1.0]   # random crop keeps 60-100% of the image
+    hflip: true
+    vflip: true              # leaves have no "right way up"
+    rotation_deg: 20
+    brightness: 0.2
+    contrast: 0.2
+    saturation: 0.1
+    hue: 0.0                 # off: leaf color (yellowing, browning) is a disease signal
+
+train:                # read by train.py (owner: Vedant). Starting points; his call to change.
+  epochs: 15
+  lr: 0.0001          # write numbers like this, not 1e-4 (YAML reads 1e-4 as text)
+  weight_decay: 0.0001
+  patience: 3         # early stopping: stop after 3 epochs with no val improvement
