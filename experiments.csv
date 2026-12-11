@@ -1,0 +1,2 @@
+crop,run_label,seed,learning_rate,epoch_budget,epochs_run,best_epoch,validation_samples,macro_f1,accuracy,validation_loss,seconds,report
+corn,corn-clean-baseline,42,0.0001,3,3,2,398,0.95687686,0.96733668,0.09852302,1466.5,models\dec11-corn\baseline\corn_validation.json
