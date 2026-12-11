@@ -45,7 +45,7 @@ TOP_K = 3
 # how confident each final model is on right vs wrong validation predictions.
 THRESHOLDS = {"apple": 0.60, "corn": 0.60, "grape": 0.60, "tomato": 0.60}
 NOT_SURE_MESSAGE = (
-    "Not sure. The model isn't confident about this photo. "
+    "The model isn't confident about this photo. "
     "Ask an expert, like your local UC Cooperative Extension office."
 )
 

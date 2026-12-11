@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leaf Check · Plant Disease App</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="card">
+    <header>
+      <h1>Leaf Check</h1>
+      <p class="sub">Pick the crop, add a photo of one leaf, and see the most likely disease.</p>
+    </header>
+
+    <form id="form">
+      <fieldset>
+        <legend>1. Pick the crop</legend>
+        <div id="crops" class="crops" role="radiogroup" aria-label="Crop">
+          <span class="muted">Loading crops…</span>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>2. Add a leaf photo</legend>
+        <div class="photo-box" id="photo-box">
+          <img id="preview" alt="Your leaf photo" hidden>
+          <span id="photo-empty" class="muted">No photo yet</span>
+        </div>
+        <div class="photo-buttons">
+          <label class="button secondary" for="camera">Take photo</label>
+          <label class="button secondary" for="library">Choose photo</label>
+        </div>
+        <input id="camera" type="file" accept="image/*" capture="environment" hidden>
+        <input id="library" type="file" accept="image/*" hidden>
+        <p class="hint">Best results: one leaf laid flat on plain paper, in even light, filling most of the photo.</p>
+      </fieldset>
+
+      <button id="check" class="button primary" type="submit" disabled>Check leaf</button>
+    </form>
+
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+
+    <section id="result" class="result" hidden aria-live="polite">
+      <div id="verdict" class="verdict"></div>
+      <h2>Top matches</h2>
+      <ol id="predictions" class="predictions"></ol>
+    </section>
+
+    <footer class="disclaimer">
+      Screening aid only, not a diagnosis. Trained on lab photos of single leaves, for apple, corn,
+      grape and tomato. For decisions about your plants, ask an expert such as your local UC Cooperative
+      Extension office.
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
