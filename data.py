@@ -236,6 +236,18 @@ def get_dataloaders(crop: str, batch_size: int | None = None) -> dict:
     tr_rows, tr_names, tr_leaves = _crop_rows(ds["train"], cfg["crop"])
     te_rows, te_names, te_leaves = _crop_rows(ds["test"], cfg["crop"])
 
+    # Keep the official test split intact. Exclude every matching leaf from
+    # the train pool before carving out validation, including repeat photos.
+    overlap_ids = set(tr_leaves) & set(te_leaves)
+    if overlap_ids:
+        rows_before = len(tr_rows)
+        keep = [i for i, leaf in enumerate(tr_leaves) if leaf not in overlap_ids]
+        tr_rows = [tr_rows[i] for i in keep]
+        tr_names = [tr_names[i] for i in keep]
+        tr_leaves = [tr_leaves[i] for i in keep]
+        print(f"{crop}: excluded {rows_before - len(keep)} training-pool images "
+              f"across {len(overlap_ids)} leaves also in official test", flush=True)
+
     class_names = sorted(set(tr_names))
     unknown = set(te_names) - set(class_names)
     if unknown:
@@ -255,6 +267,9 @@ def get_dataloaders(crop: str, batch_size: int | None = None) -> dict:
 
     overlap = set(fit_leaves) & set(val_leaves)
     assert not overlap, f"{len(overlap)} leaves are in both train and val"
+
+    if (set(fit_leaves) | set(val_leaves)) & set(te_leaves):
+        raise ValueError("Official test leaves overlap training or validation")
 
     counts = Counter(fit_labels)
     class_counts = [counts.get(i, 0) for i in range(len(class_names))]
